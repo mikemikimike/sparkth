@@ -1046,6 +1046,29 @@ class TestThePlannersOwnReplies:
         assert await audit_events() == []
 
 
+class TestCallsToAgentsItWasNotGiven:
+    async def test_a_call_to_an_agent_it_was_not_given_records_a_denial(self, audit_events: AuditEventsFetcher) -> None:
+        planner_model = _planner_model(AIMessage("", tool_calls=[_hand_off("canvas", "List my courses.")]))
+
+        messages = await _run(planner_model, _agent_graph(STUB_AGENT, ScriptedChatModel(messages=iter([]))))
+
+        assert _rejected(messages, "canvas") == [
+            f"Error: canvas is not a valid tool, try one of [{STUB_AGENT.name}, {SHOW_PLAN_TOOL_NAME}, "
+            f"{REFUSAL_TOOL_NAME}]."
+        ]
+        assert [(e.category, e.action, e.target_type, e.target_id) for e in await audit_events()] == [
+            ("permission", "denied", "agent", "canvas")
+        ]
+
+    async def test_a_call_to_an_agent_it_was_given_records_nothing(self, audit_events: AuditEventsFetcher) -> None:
+        planner_model = _planner_model(AIMessage("", tool_calls=[_hand_off(STUB_AGENT.name, "An outline")]))
+        agent_model = ScriptedChatModel(messages=iter([AIMessage("Here is the outline.")]))
+
+        await _run(planner_model, _agent_graph(STUB_AGENT, agent_model))
+
+        assert await audit_events() == []
+
+
 class TestPlannerPrompt:
     def test_it_is_told_never_to_claim_work_no_step_of_the_message_did(self) -> None:
         """Earlier replies read as if the assistant did the work itself, which a planner may copy."""
